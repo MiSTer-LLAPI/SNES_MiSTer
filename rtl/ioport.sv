@@ -1,3 +1,4 @@
+// LLAPI NTT extension: see llapi/CONTROLLER_PROFILES.md for protocol sources.
 module ioport
 (
 	input        CLK,
@@ -13,14 +14,20 @@ module ioport
 	input	[11:0] JOYSTICK2,
 	input	[11:0] JOYSTICK3,
 	input	[11:0] JOYSTICK4,
+	input        NTT_EN,
+	input [14:0] KEYPAD1,
 
 	input	[24:0] MOUSE,
 	input        MOUSE_EN
 );
 
-assign PORT_DO = {(JOY_LATCH1[15] & ~PORT_LATCH) | ~MULTITAP, MOUSE_EN ? MS_LATCH[31] : JOY_LATCH0[15]};
+assign PORT_DO = {(JOY_LATCH1[15] & ~PORT_LATCH) | ~MULTITAP, MOUSE_EN ? MS_LATCH[31] : JOY_LATCH0[31]};
 
-wire [11:0] JOYSTICK[4] = '{JOYSTICK1,JOYSTICK2,JOYSTICK3,JOYSTICK4};
+wire [11:0] JOYSTICK[0:3];
+assign JOYSTICK[0] = JOYSTICK1;
+assign JOYSTICK[1] = JOYSTICK2;
+assign JOYSTICK[2] = JOYSTICK3;
+assign JOYSTICK[3] = JOYSTICK4;
 
 wire JOYn = ~PORT_P6 & MULTITAP;
 
@@ -38,12 +45,22 @@ wire [15:0] JOY1 = {JOYSTICK[{JOYn,1'b1}][5],  JOYSTICK[{JOYn,1'b1}][7],
                     JOYSTICK[{JOYn,1'b1}][4],  JOYSTICK[{JOYn,1'b1}][6],
                     JOYSTICK[{JOYn,1'b1}][8],  JOYSTICK[{JOYn,1'b1}][9], 4'b0000};
 
-reg [15:0] JOY_LATCH0;
+// NTT wire order is 0..9, *, #, dot, C, reserved zero, End. Buttons and
+// signature are active-high here and inverted for the physical serial output.
+wire [15:0] NTT_KEYS = {KEYPAD1[0], KEYPAD1[1], KEYPAD1[2], KEYPAD1[3],
+                       KEYPAD1[4], KEYPAD1[5], KEYPAD1[6], KEYPAD1[7],
+                       KEYPAD1[8], KEYPAD1[9], KEYPAD1[10], KEYPAD1[11],
+                       KEYPAD1[12], KEYPAD1[13], 1'b0, KEYPAD1[14]};
+reg [31:0] JOY_LATCH0;
 always @(posedge CLK) begin
 	reg old_clk, old_n;
 	old_clk <= PORT_CLK;
 	old_n <= JOYn;
-	if(PORT_LATCH | (~old_n & JOYn)) JOY_LATCH0 <= ~JOY0;
+	if(PORT_LATCH | (~old_n & JOYn)) begin
+		if(NTT_EN && !MULTITAP && !MOUSE_EN)
+			JOY_LATCH0 <= ~{JOY0[15:4], 4'b0100, NTT_KEYS};
+		else JOY_LATCH0 <= {~JOY0, 16'd0};
+	end
 	else if (~old_clk & PORT_CLK) JOY_LATCH0 <= JOY_LATCH0 << 1;
 end
 

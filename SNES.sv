@@ -343,6 +343,7 @@ parameter CONF_STR = {
 	"P2,Input Options;",
 	"P2-;",
 	"P2O7,Swap Joysticks,No,Yes;",
+	"P2O[54],LLAPI Peripheral,SNES pad,NTT keypad;",
 	//LLAPI	- Disable SNAC																			 
 	//"P2O8,SNAC,No,Yes;",
 	//"P2-;",
@@ -415,7 +416,7 @@ wire [10:0] ps2_key;
 wire [15:0] joystick1_rumble;
 
 //LLAPI: Distinguish hps_io (usb) josticks from llapi joysticks
-wire [11:0] joy_usb_0, joy_usb_1, joy_usb_2, joy_usb_3, joy_usb_4;
+wire [12:0] joy_usb_0, joy_usb_1, joy_usb_2, joy_usb_3, joy_usb_4;
 //LLAPI															   
 wire  [7:0] joy0_x,joy0_y,joy1_x,joy1_y;
 
@@ -1092,10 +1093,12 @@ ioport port1
 	.PORT_P6(JOY1_P6),
 	.PORT_DO(JOY1_DO_t),
 
-	//LLAPI
-	.JOYSTICK1((joy_swap) ? joy1 : joy0),
+	.MULTITAP(1'b0),
+	.JOYSTICK1(joy_swap ? joy1[11:0] : joy0[11:0]),
+	.JOYSTICK2(12'd0), .JOYSTICK3(12'd0), .JOYSTICK4(12'd0),
 	.JOYSTICK1_RUMBLE(joystick1_rumble),
-	//LLAPI
+	.NTT_EN(status[54] && (joy_swap ? llapi_keypad_available[1] : llapi_keypad_available[0])),
+	.KEYPAD1(joy_swap ? llapi_keypad1 : llapi_keypad0),
 
 	.MOUSE(ps2_mouse),
 	.MOUSE_EN(mouse_mode[0])
@@ -1114,12 +1117,12 @@ ioport port2
 	.PORT_CLK(JOY2_CLK),
 	.PORT_P6(JOY2_P6),
 	.PORT_DO(JOY2_DO),
-	//LLAPI
-	.JOYSTICK1((joy_swap) ? joy0 : joy1),
-	//LLAPI
-	.JOYSTICK2(joy2),
-	.JOYSTICK3(joy3),
-	.JOYSTICK4(joy4),
+	.JOYSTICK1(joy_swap ? joy0[11:0] : joy1[11:0]),
+	.JOYSTICK2(joy2[11:0]),
+	.JOYSTICK3(joy3[11:0]),
+	.JOYSTICK4(joy4[11:0]),
+	.NTT_EN(status[54] && (joy_swap ? llapi_keypad_available[0] : llapi_keypad_available[1])),
+	.KEYPAD1(joy_swap ? llapi_keypad0 : llapi_keypad1),
 
 	.MOUSE(ps2_mouse),
 	.MOUSE_EN(mouse_mode[1])
@@ -1224,152 +1227,22 @@ end
 
 //////////////////   LLAPI   ///////////////////
 
-wire [31:0] llapi_buttons, llapi_buttons2;
-wire [71:0] llapi_analog, llapi_analog2;
-wire [7:0]  llapi_type, llapi_type2;
-wire llapi_en, llapi_en2;
-wire llapi_latch_o, llapi_latch_o2, llapi_data_o, llapi_data_o2;
-wire [11:0] joy_ll_a;
-wire [11:0] joy_ll_b;
-
-//Assign (DOWN + START + FIRST BUTTON) Combinaison to bring the OSD up - P1 and P2 ports.
-wire llapi_osd = (llapi_buttons[26] & llapi_buttons[5] & llapi_buttons[0]) || (llapi_buttons2[26] & llapi_buttons2[5] & llapi_buttons2[0]);
-
-// LLAPI Indexes:
-// 0 = D+    = P1 Latch
-// 1 = D-    = P1 Data
-// 2 = TX-   = LLAPI Enable
-// 3 = GND_d = N/C
-// 4 = RX+   = P2 Latch
-// 5 = RX-   = P2 Data
-
-always_comb begin
-		USER_OUT[0] = llapi_latch_o;
-		USER_OUT[1] = llapi_data_o;
-		USER_OUT[2] = OSD_STATUS; // Blister LED
-		USER_OUT[4] = llapi_latch_o2;
-		USER_OUT[5] = llapi_data_o2;
-end
-
-//Port 1 conf
-LLAPI llapi
-(
-	.CLK_50M(CLK_50M),
-	.LLAPI_SYNC(vblank),
-	.IO_LATCH_IN(USER_IN[0]),
-	.IO_LATCH_OUT(llapi_latch_o),
-	.IO_DATA_IN(USER_IN[1]),
-	.IO_DATA_OUT(llapi_data_o),
-	.ENABLE(~OSD_STATUS), // Disable LLAPI mode when Core OSD is open
-	.LLAPI_BUTTONS(llapi_buttons),
-	.LLAPI_ANALOG(llapi_analog),
-	.LLAPI_TYPE(llapi_type),
-	.LLAPI_EN(llapi_en)
+wire llapi_osd;
+wire [14:0] llapi_keypad0, llapi_keypad1;
+wire [1:0] llapi_keypad_available;
+snes_llapi_bridge llapi_bridge (
+    .clk_50(CLK_50M), .clk_core(clk_sys), .reset(RESET),
+    .osd_open(OSD_STATUS), .vblank(vblank),
+    .user_in(USER_IN), .user_out(USER_OUT),
+    .usb0(joy_usb_0), .usb1(joy_usb_1),
+    .joystick0(joy0), .joystick1(joy1),
+    .keypad0(llapi_keypad0), .keypad1(llapi_keypad1),
+    .keypad_available(llapi_keypad_available), .osd_chord(llapi_osd)
 );
-
-//Port 2 conf
-LLAPI llapi2
-(
-	.CLK_50M(CLK_50M),
-	.LLAPI_SYNC(vblank),
-	.IO_LATCH_IN(USER_IN[4]),
-	.IO_LATCH_OUT(llapi_latch_o2),
-	.IO_DATA_IN(USER_IN[5]),
-	.IO_DATA_OUT(llapi_data_o2),
-	.ENABLE(~OSD_STATUS), // Disable LLAPI mode when Core OSD is open
-	.LLAPI_BUTTONS(llapi_buttons2),
-	.LLAPI_ANALOG(llapi_analog2),
-	.LLAPI_TYPE(llapi_type2),
-	.LLAPI_EN(llapi_en2)
-);
-
-// controller id is 0 if there is either an Atari controller or no controller
-// if id is 0, assume there is no controller
-// also check for 255 ('Searching mode') and treat that as 'no controller' as well
-wire use_llapi  = llapi_en && ((|llapi_type  && ~(&llapi_type)));
-wire use_llapi2 = llapi_en2 && ((|llapi_type2 && ~(&llapi_type2)));
-
-//Controller string provided by core for reference (order is important)
-//Controller specific mapping based on type. More info here : https://docs.google.com/document/d/12XpxrmKYx_jgfEPyw-O2zex1kTQZZ-NSBdLO2RQPRzM/edit
-//llapi_Buttons id are HID id - 1
-
-//Port 1 mapping
-
-always_comb begin
-	// map for saturn controller
-	// use L and R instead of top face buttons
-	// no select button so use Z
-	if (llapi_type == 3 || llapi_type == 8) begin
-		joy_ll_a = {
-			llapi_buttons[5], llapi_buttons[6], // Start Select
-			llapi_buttons[9] | llapi_buttons[7], llapi_buttons[8], // RT LT
-			llapi_buttons[2], llapi_buttons[3], llapi_buttons[0], llapi_buttons[1], // Y X B A
-			llapi_buttons[27], llapi_buttons[26], llapi_buttons[25], llapi_buttons[24] // d-pad
-		};
-	end else begin
-		joy_ll_a = {
-			llapi_buttons[5], llapi_buttons[4], // Start Select
-			llapi_buttons[7], llapi_buttons[6], // RT LT
-			llapi_buttons[2], llapi_buttons[3], llapi_buttons[0], llapi_buttons[1], // Y X B A
-			llapi_buttons[27], llapi_buttons[26], llapi_buttons[25], llapi_buttons[24] // d-pad
-		};
-	end
-end
-
-//Port 2 mapping
-
-always_comb begin
-	// map for saturn controller
-	// use L and R instead of top face buttons
-	// no select button so use Z
-	if (llapi_type2 == 3 || llapi_type2 == 8) begin
-		joy_ll_b = {
-			llapi_buttons2[5],  llapi_buttons2[6], // Start Select
-			llapi_buttons2[9] | llapi_buttons2[7],  llapi_buttons2[8], // RT LT
-			llapi_buttons2[2],  llapi_buttons2[3],  llapi_buttons2[0],  llapi_buttons2[1], // Y X B A
-			llapi_buttons2[27], llapi_buttons2[26], llapi_buttons2[25], llapi_buttons2[24] // d-pad
-		};
-	end else begin
-		joy_ll_b = {
-			llapi_buttons2[5],  llapi_buttons2[4], // Start Select
-			llapi_buttons2[7],  llapi_buttons2[6], // RT LT
-			llapi_buttons2[2],  llapi_buttons2[3],  llapi_buttons2[0],  llapi_buttons2[1], // Y X B A
-			llapi_buttons2[27], llapi_buttons2[26], llapi_buttons2[25], llapi_buttons2[24] // d-pad
-		};
-	end
-end
-
-// Player / LLAPI port allocation
-always_comb begin
-        if (~use_llapi & use_llapi2)  begin
-               	joy0 = joy_ll_b;
-                joy1 = joy_usb_0;
-                joy2 = joy_usb_1;
-                joy3 = joy_usb_2;
-                joy4 = joy_usb_3;
-				
-		end else if (use_llapi & ~use_llapi2)  begin
-               	joy0 = joy_ll_a;
-                joy1 = joy_usb_0;
-                joy2 = joy_usb_1;
-                joy3 = joy_usb_2;
-                joy4 = joy_usb_3;
-				
-		end else if (use_llapi & use_llapi2)  begin
-               	joy0 = joy_ll_a;
-                joy1 = joy_ll_b;
-                joy2 = joy_usb_0;
-                joy3 = joy_usb_1;
-                joy4 = joy_usb_2;
-				
-        end else begin
-                joy0 = 0;
-                joy1 = 0;
-                joy2 = 0;
-                joy3 = 0;
-                joy4 = 0;
-		end
-end
+// Physical ports remain associated with their USB player, with no compaction.
+assign joy2 = joy_usb_2;
+assign joy3 = joy_usb_3;
+assign joy4 = joy_usb_4;
 
 /////////////////////////  STATE SAVE/LOAD  /////////////////////////////
 

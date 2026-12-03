@@ -17,5 +17,16 @@ copy \*.rbf to root of SD card. Put some ROMs (\*.SFC, \*.SMC, \*.BIN) into SNES
 * [SuperFX Turbo and CPU Turbo.](https://github.com/MiSTer-devel/SNES_MiSTer/blob/master/SNES_Turbo.md)
 * LLAPI support, for use with BlisSTer
 
+### LLAPI controller profiles
+
+The source implementation adds explicit Jaguar, Coleco, Super Action,
+Intellivision, Atari 5200, Atari keypad, SNES NTT and Atari 7800 profiles, with
+USB complements from the same player. **Input Options → LLAPI Peripheral**
+selects the ordinary SNES pad (default) or the optional native NTT keypad.
+Mouse and multitap retain priority. See
+[controller mappings, validation and remaining hardware acceptance](llapi/CONTROLLER_PROFILES.md).
+The new path has functional simulation coverage; a Quartus build, fitted timing
+review and physical controller tests remain pending.
+
 ### BSX BIOS
 Place bsx_bios.rom in game's folder.

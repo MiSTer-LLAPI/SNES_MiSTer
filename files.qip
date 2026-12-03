@@ -27,3 +27,14 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/savestates_sa1.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/savestate_ui.sv
 set_global_assignment -name SDC_FILE SNES.sdc
 set_global_assignment -name SYSTEMVERILOG_FILE SNES.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/llapi_snapshot_cdc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/snes_llapi_profile.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/snes_llapi_bridge.sv
+set_global_assignment -name SDC_FILE rtl/llapi_cdc.sdc
+set_instance_assignment -name PHYSICAL_SYNTHESIS_REGISTER_RETIMING OFF -entity llapi_snapshot_cdc -to *
+set_instance_assignment -name PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION OFF -entity llapi_snapshot_cdc -to *
+set_instance_assignment -name PHYSICAL_SYNTHESIS_ASYNCHRONOUS_SIGNAL_PIPELINING OFF -entity llapi_snapshot_cdc -to *
+set_instance_assignment -name PRESERVE_REGISTER ON -entity llapi_snapshot_cdc -to *
+set_instance_assignment -name DONT_MERGE_REGISTER ON -entity llapi_snapshot_cdc -to *
+set_instance_assignment -name SYNCHRONIZER_IDENTIFICATION FORCED -entity llapi_snapshot_cdc -to arrived_meta
+set_instance_assignment -name SYNCHRONIZER_IDENTIFICATION FORCED -entity llapi_snapshot_cdc -to returned_meta
