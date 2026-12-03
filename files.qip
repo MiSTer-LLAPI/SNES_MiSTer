@@ -38,3 +38,6 @@ set_instance_assignment -name PRESERVE_REGISTER ON -entity llapi_snapshot_cdc -t
 set_instance_assignment -name DONT_MERGE_REGISTER ON -entity llapi_snapshot_cdc -to *
 set_instance_assignment -name SYNCHRONIZER_IDENTIFICATION FORCED -entity llapi_snapshot_cdc -to arrived_meta
 set_instance_assignment -name SYNCHRONIZER_IDENTIFICATION FORCED -entity llapi_snapshot_cdc -to returned_meta
+# Keep the mailbox source registers unique during router optimization.
+# Physical-synthesis duplication OFF alone does not disable router replicas.
+set_instance_assignment -name ADV_NETLIST_OPT_ALLOWED NEVER_ALLOW -entity llapi_snapshot_cdc -to *
