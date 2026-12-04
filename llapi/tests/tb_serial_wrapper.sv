@@ -29,6 +29,11 @@ module tb_serial_wrapper;
     reg [28:0] previous0,previous1,next0,next1;
     reg pending0=0,pending1=0,monitor=0,allow_osd=0;
     integer atomic_checks=0,completed_reports=0,native_bits=0;
+    reg watch_partial=0;
+    reg [111:0] held_raw;
+    always @(negedge CLK_50M)
+        if(watch_partial && dut.llapi_bridge.port[1].report_valid && dut.llapi_bridge.port[1].report_update)
+            $fatal(1,"Partial frame emitted a valid UPDATE");
 
     // Oracle enumerates only the USB functions absent from each physical pad.
     function automatic [12:0] wanted(input integer kind,input [11:0] value,input [12:0] usb);
@@ -67,7 +72,10 @@ module tb_serial_wrapper;
         next0={available,keys,wanted(kind,golden,joy_usb_0)};pending0=1;
         peer0.exchange(payload);#1;
         if(sample0!==next0) $fatal(1,"P1 report %0d got%h wanted%h",payload[7:0],sample0,next0);
-        if(!dut.llapi_bridge.port[0].report_valid || dut.llapi_bridge.port[0].raw_type!==payload[7:0]
+        if(payload[7:0]==0 || payload[7:0]==8'hf1 || payload[7:0]==8'hfe || payload[7:0]==8'hff) begin
+            if(dut.llapi_bridge.port[0].report_valid)
+                $fatal(1,"P1 accepted a rejected Enhanced1.2 identity");
+        end else if(!dut.llapi_bridge.port[0].report_valid || dut.llapi_bridge.port[0].raw_type!==payload[7:0]
            || dut.llapi_bridge.port[0].raw_buttons[23:0]!==payload[31:8]
            || dut.llapi_bridge.port[0].raw_analog!==payload[103:32])
             $fatal(1,"P1 did not receive complete exact13-byte fixture");
@@ -78,7 +86,10 @@ module tb_serial_wrapper;
         next1={available,keys,wanted(kind,golden,joy_usb_1)};pending1=1;
         peer1.exchange(payload);#1;
         if(sample1!==next1) $fatal(1,"P2 report %0d got%h wanted%h",payload[7:0],sample1,next1);
-        if(!dut.llapi_bridge.port[1].report_valid || dut.llapi_bridge.port[1].raw_type!==payload[7:0]
+        if(payload[7:0]==0 || payload[7:0]==8'hf1 || payload[7:0]==8'hfe || payload[7:0]==8'hff) begin
+            if(dut.llapi_bridge.port[1].report_valid)
+                $fatal(1,"P2 accepted a rejected Enhanced1.2 identity");
+        end else if(!dut.llapi_bridge.port[1].report_valid || dut.llapi_bridge.port[1].raw_type!==payload[7:0]
            || dut.llapi_bridge.port[1].raw_buttons[23:0]!==payload[31:8]
            || dut.llapi_bridge.port[1].raw_analog!==payload[103:32])
             $fatal(1,"P2 did not receive complete exact13-byte fixture");
@@ -173,11 +184,19 @@ module tb_serial_wrapper;
             report0(frame(0,0,128,128,8),6,0,0,0);
             report1(frame(47,24'h080001,128,128,8),0,12'h020,1,15'h0800);
         join
-        // Changed identity, then an incomplete frame: old keys/ownership vanish.
+        // Enhanced1.2 holds the last coherent snapshot during a partial frame.
+        // The receive watchdog must then release it without publishing any mixed data.
         pending1=1;next1={16'd0,joy_usb_1};
+        held_raw={dut.llapi_bridge.port[1].raw_type,dut.llapi_bridge.port[1].raw_analog,dut.llapi_bridge.port[1].raw_buttons};
+        watch_partial=1;
         peer1.prepare_status();peer1.status_bytes(frame(14,24'hffffff,0,0,8),2);ticks(800);
+        if(sample1!==previous1 || !dut.llapi_bridge.port[1].report_valid
+           || {dut.llapi_bridge.port[1].raw_type,dut.llapi_bridge.port[1].raw_analog,dut.llapi_bridge.port[1].raw_buttons}!==held_raw)
+            $fatal(1,"Partial frame changed the last coherent NTT snapshot");
+        ticks(60000);
         if(sample1!=={16'd0,joy_usb_1} || dut.llapi_bridge.port[1].report_valid)
-            $fatal(1,"Partial report retained pad/keypad ownership");
+            $fatal(1,"Partial report watchdog retained pad/keypad ownership");
+        watch_partial=0;
         previous1=next1;pending1=0;
         allow_osd=1;report0(frame(47,24'h000021,128,128,4),0,12'h824,1,0);
         if(!llapi_osd) $fatal(1,"Valid physical OSD chord disappeared");

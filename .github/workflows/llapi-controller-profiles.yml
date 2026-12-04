@@ -1,12 +1,12 @@
-name: LLAPI controller profiles - functional checks and experimental build
+name: LLAPI 1.2 controller profiles - functional checks and experimental build
 on:
   push:
-    branches: [feature/llapi-controller-profiles]
+    branches: [feature/llapi12-controller-profiles]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: controller-profiles-llapi-quartus
+  group: controller-profiles-llapi12-quartus
   cancel-in-progress: false
 jobs:
   validate:
@@ -16,11 +16,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Fetch the unmodified comparison base
-        run: git fetch --no-tags --depth=1 origin a922e326af44459ce9e766fcdecda12f3f0a1939
+      - name: Fetch the unmodified comparison and migration bases
+        run: git fetch --no-tags --depth=1 origin a922e326af44459ce9e766fcdecda12f3f0a1939 b6c987d8ddee81c3188d8ec08baf7f9cd0b07f9f
       - name: Install functional verification tools
         run: sudo apt-get update -qq && sudo apt-get install -y iverilog tcl
-      - name: Verify controller profiles, actual serial engine and coherent inputs
+      - name: Verify LLAPI 1.2 driver, controller profiles and coherent inputs
         run: python3 llapi/tests/run_tests.py --output llapi-reports/functional
       - name: Verify rejection of incomplete timing evidence
         run: python3 -m unittest discover -s llapi/tests -p test_build_gates.py -v

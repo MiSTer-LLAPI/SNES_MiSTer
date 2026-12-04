@@ -11,7 +11,8 @@ import subprocess
 import tempfile
 
 BASE = "a922e326af44459ce9e766fcdecda12f3f0a1939"
-RTL = ["rtl/llapi.sv", "rtl/llapi_snapshot_cdc.sv", "rtl/snes_llapi_profile.sv",
+MIGRATION_BASE = "b6c987d8ddee81c3188d8ec08baf7f9cd0b07f9f"
+RTL = ["llapi/rtl/llapi_protocol.sv", "llapi/rtl/llapi_controller_port.sv", "rtl/llapi_snapshot_cdc.sv", "rtl/snes_llapi_profile.sv",
        "rtl/snes_llapi_bridge.sv", "rtl/ioport.sv"]
 
 
@@ -87,6 +88,9 @@ def main():
               for width, half in ((1, 7), (41, 7), (41, 31))]
     cases.append(("serial_wrapper", "tb_serial_wrapper", [],
                   [str(harness), "llapi/tests/llapi_test_peer.sv"]))
+    cases += [(f"llapi12_port_ack{ack}", "tb_llapi12_port",
+               [f"-Ptb_llapi12_port.EXTENDED_ACK={ack}"], ["llapi/tests/llapi_test_peer.sv"])
+              for ack in (0, 1)]
     for name, test_top, parameters, extra in cases:
         executable = output / (name + ".vvp")
         run(name + "_compile", [compiler, "-g2012", "-s", test_top, *parameters,
@@ -110,6 +114,7 @@ def main():
             source = source.replace(native_instance(source, port), "CONTROLLER_PORT")
         source = source.replace(bridge_section(source), "LLAPI_BRIDGE\n")
         source = source.replace(menu, "")
+        source = re.sub(r"^//LLAPI:.*$", "//LLAPI source selection", source, count=1, flags=re.M)
         return source.replace("wire [11:0] joy_usb_", "wire [12:0] joy_usb_")
     assert unaffected(top) == unaffected(old_top), "Unrelated core/menu/clock/top behavior changed"
     for n in range(5):
@@ -119,10 +124,18 @@ def main():
     assert ".keypad0(llapi_keypad0), .keypad1(llapi_keypad1)" in top
     io = (root / "rtl/ioport.sv").read_text()
     assert io[io.index("// Rumble Support"):] == old_io[old_io.index("// Rumble Support"):]
-    old_driver = baseline("rtl/llapi.sv")
-    driver = (root / "rtl/llapi.sv").read_text()
-    timing = lambda s: re.search(r"enum bit \[20:0\].*?\} time_periods;", s, re.S).group(0)
-    assert timing(driver) == timing(old_driver), "Serial adapter protocol timing values changed"
+    driver = root / RTL[0]
+    assert hashlib.sha256(driver.read_bytes()).hexdigest() == "e25b23648bab350b452ddf95bc0c02bc0d53407a7751d3ca95de125f6c5de88a", "Noncanonical Enhanced1.2 engine"
+    assert hashlib.sha256((root / RTL[1]).read_bytes()).hexdigest() == "c049811ae75104598d4872e109aef84447cbd41024aec600795968194fb48e75", "Unexpected controller adapter change"
+    assert not (root / "rtl/llapi.sv").exists(), "Legacy driver must not shadow Enhanced1.2"
+    bridge = (root / "rtl/snes_llapi_bridge.sv").read_text()
+    assert "llapi_controller_port #(.EXTENDED_POLL_ACK(p == 0)) driver" in bridge
+    # Only the obsolete direct source assignment is removed from the QSF.
+    old_qsf = subprocess.check_output(["git", "show", MIGRATION_BASE + ":SNES.qsf"], cwd=root, text=True)
+    expected_qsf = old_qsf.replace("set_global_assignment -name SYSTEMVERILOG_FILE rtl/llapi.sv\n", "")
+    assert (root / "SNES.qsf").read_text() == expected_qsf, "Unrelated QSF setting changed"
+    for config in list(root.rglob("*.qsf")) + list(root.rglob("*.qip")):
+        assert not re.search(r"SYSTEMVERILOG_FILE\s+rtl/llapi\.sv", config.read_text()), str(config)
     for path in ("SNES.sdc", "sys/sys_top.sdc", "rtl/pll.v"):
         assert (root / path).read_text() == baseline(path), f"Original clock/timing file changed: {path}"
     qip = (root / "files.qip").read_text()
@@ -130,8 +143,10 @@ def main():
     assert "SDC_FILE rtl/llapi_cdc.sdc" in qip
     results.append({"case": "top_contracts_and_preserved_logic", "passed": True,
                     "baseline_mouse_rumble_sha256": hashlib.sha256(old_io[old_io.index("// Rumble Support"):].encode()).hexdigest()})
-    paths = [*RTL, "SNES.sv", "files.qip", "rtl/llapi_cdc.sdc"]
-    summary = {"accepted_for_functional_review": True, "base": BASE, "tests": results,
+    paths = [*RTL, "SNES.sv", "SNES.qsf", "files.qip", "rtl/llapi_cdc.sdc",
+             "llapi/tests/tb_llapi12_port.sv", "llapi/tests/llapi_test_peer.sv"]
+    summary = {"driver_version": "1.2", "driver_path": RTL[0],
+               "migration_base": MIGRATION_BASE, "accepted_for_functional_review": True, "base": BASE, "tests": results,
                "quartus_compiled": False, "full_top_elaborated": False,
                "actual_top_controller_statements_simulated": True,
                "physical_cdc_verified": False, "hardware_tested": False,

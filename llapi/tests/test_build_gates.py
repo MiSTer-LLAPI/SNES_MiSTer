@@ -1,4 +1,4 @@
-"""Timing rejection and experimental evidence retention for legacy LLAPI builds."""
+"""Timing rejection and experimental evidence retention for Enhanced LLAPI 1.2 builds."""
 from contextlib import redirect_stdout
 import importlib.util
 import io
@@ -68,7 +68,7 @@ class AcceptanceGates(unittest.TestCase):
                     revision + ".qpf": project,
                     "sys/ports.vh": "input clk;\n", "roms/boot.rom": "test fixture ROM\n",
                     ".github/workflows/build.yml": "name: fixture\n",
-                    "rtl/llapi.sv": "// fixture driver\n",
+                    BUILD.DRIVER_PATH: (Path(SPEC.origin).parents[1] / BUILD.DRIVER_PATH).read_text(),
                 }
                 for name, contents in source_files.items():
                     path = root / name
@@ -109,6 +109,9 @@ class AcceptanceGates(unittest.TestCase):
 
                 with mock.patch.object(BUILD, "ROOT", root), mock.patch.object(BUILD, "run_command", side_effect=quartus), redirect_stdout(io.StringIO()):
                     info = BUILD.build_candidate(revision, output)
+                self.assertEqual(info["driver_version"], "1.2")
+                self.assertEqual(info["driver_sha256"], BUILD.DRIVER_SHA256)
+                self.assertEqual(info["driver_path"], BUILD.DRIVER_PATH)
                 self.assertIs(info["compile_and_timing_passed"], accepted)
                 self.assertIs(info["candidate_accepted"], False)
                 self.assertIs(info["physical_cdc_passed"], False)
@@ -133,6 +136,22 @@ class AcceptanceGates(unittest.TestCase):
                 if returncode in (7, "timeout"):
                     self.assertIs(info["compile_success"], False)
                     self.assertNotIn("cdc_returncode", info)
+
+    def test_noncanonical_driver_is_rejected_before_quartus(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "source"
+            root.mkdir()
+            for suffix in (".qsf", ".qpf"):
+                (root / ("SNES" + suffix)).write_text("fixture\n")
+            driver = root / BUILD.DRIVER_PATH
+            driver.parent.mkdir(parents=True)
+            driver.write_text("// modified transport must never be labelled 1.2\n")
+            with mock.patch.object(BUILD, "ROOT", root), \
+                    mock.patch.object(BUILD.subprocess, "check_output", side_effect=["", (BUILD.DRIVER_PATH + "\0").encode()]), \
+                    mock.patch.object(BUILD, "run_command") as compile_tool:
+                with self.assertRaisesRegex(RuntimeError, "canonical driver"):
+                    BUILD.build_candidate("SNES", Path(temporary) / "evidence")
+                compile_tool.assert_not_called()
 
     def test_reused_evidence_directory_is_rejected_without_overwrite(self):
         with tempfile.TemporaryDirectory() as temporary:
